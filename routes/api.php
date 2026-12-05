@@ -45,9 +45,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('bank-detail', [BankController::class, 'show']);
     Route::post('bank-detail', [BankController::class, 'update']);
 
-    // Refer & Earn / My Referrals
+    // Refer & Earn / My Referrals / MLM
     Route::get('referrals/summary', [ReferralController::class, 'summary']);
     Route::get('referrals', [ReferralController::class, 'list']);
+    Route::get('mlm/commissions', [ReferralController::class, 'commissions']);
 
     // Wallet
     // Money-moving endpoints are throttled: without a limit a stolen token can

@@ -28,8 +28,9 @@ class RoundService
     public const J = 10;
 
     public function __construct(
-        private WalletService     $wallets,
+        private WalletService      $wallets,
         private HouseWalletService $houseWallets,
+        private MlmService         $mlm,
     ) {}
 
     public function numbers(): int
@@ -215,8 +216,11 @@ class RoundService
                 $this->incrementHourlyJCount();
             }
 
-            // Distribute net profit to house wallets (applies in all cases).
-            [$jContrib, $adminContrib] = $this->distributeRoundProfit($round, $totalBet, $totalPayout);
+            // Settle MLM upline commissions (on loss) / deductions (on win), returning Admin's net share.
+            $adminNetShare = $this->mlm->settleRoundForPlayers($round, $bets, $jWins);
+
+            // Distribute Admin's net profit/loss to house wallets.
+            [$jContrib, $adminContrib] = $this->distributeRoundProfit($round, $adminNetShare);
 
             $round->update([
                 'status'              => 'settled',
@@ -374,20 +378,27 @@ class RoundService
     // ── Profit distribution ──────────────────────────────────────────────────
 
     /**
-     * Distribute net round profit to J-Pool and Admin Profit wallets.
+     * Distribute Admin's net round profit (or absorb Admin's net win share) across
+     * J-Pool and Admin Profit house wallets.
      * Returns [j_pool_share, admin_share] both as BCMath strings.
      */
-    protected function distributeRoundProfit(Round $round, string $totalBet, string $totalPayout): array
+    protected function distributeRoundProfit(Round $round, string $adminNetShare): array
     {
-        $netProfit = bcsub($totalBet, $totalPayout, 2);
+        $cmp = bccomp($adminNetShare, '0', 2);
 
-        if (bccomp($netProfit, '0', 2) <= 0) {
+        if ($cmp === 0) {
             return ['0.00', '0.00'];
         }
 
+        if ($cmp < 0) {
+            $this->houseWallets->adjustAllowNegative('admin_profit', $adminNetShare, 'mlm_win_cover', "round:{$round->id}");
+
+            return ['0.00', $adminNetShare];
+        }
+
         $jPct    = bcdiv((string) Setting::get('j_pool_pct', 10), '100', 6);
-        $jShare  = bcmul($netProfit, $jPct, 2);
-        $aShare  = bcsub($netProfit, $jShare, 2);
+        $jShare  = bcmul($adminNetShare, $jPct, 2);
+        $aShare  = bcsub($adminNetShare, $jShare, 2);
 
         $this->houseWallets->credit('j_pool',       $jShare, 'profit_share', "round:{$round->id}");
         $this->houseWallets->credit('admin_profit',  $aShare, 'profit_share', "round:{$round->id}");

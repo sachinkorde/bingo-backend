@@ -7,6 +7,8 @@ use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\RelationManagers\BetsRelationManager;
 use App\Filament\Resources\Users\RelationManagers\DepositsRelationManager;
+use App\Filament\Resources\Users\RelationManagers\MlmCommissionsRelationManager;
+use App\Filament\Resources\Users\RelationManagers\MlmDownlineRelationManager;
 use App\Filament\Resources\Users\RelationManagers\ReferralsRelationManager;
 use App\Filament\Resources\Users\RelationManagers\WalletTransactionsRelationManager;
 use App\Filament\Resources\Users\RelationManagers\WithdrawalsRelationManager;
@@ -49,6 +51,8 @@ class UserResource extends Resource
     public static function getRelations(): array
     {
         return [
+            MlmDownlineRelationManager::class,
+            MlmCommissionsRelationManager::class,
             BetsRelationManager::class,
             DepositsRelationManager::class,
             WithdrawalsRelationManager::class,

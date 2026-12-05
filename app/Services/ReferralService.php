@@ -16,6 +16,12 @@ class ReferralService
 
     public function rewardInviterOnFirstDeposit(User $invitee): void
     {
+        // MLM hierarchy users follow MLM rules: Levels 1-3 get 0 referral points,
+        // and Levels 4-5 receive 100 non-withdrawable points directly on signup.
+        if ($invitee->mlm_level !== null) {
+            return;
+        }
+
         // Amount is set by admins from the dashboard (falls back to config).
         $bonus = (float) Setting::get('referral_bonus', config('game.referral_bonus', 0));
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\MlmService;
 use App\Services\OtpService;
 use App\Services\WalletService;
 use Illuminate\Http\Request;
@@ -49,7 +50,7 @@ class AuthController extends Controller
     /**
      * Register a new player (requires a valid 'register' OTP).
      */
-    public function register(Request $request, OtpService $otp, WalletService $wallets)
+    public function register(Request $request, OtpService $otp, WalletService $wallets, MlmService $mlm)
     {
         $data = $request->validate([
             'username' => ['nullable', 'string', 'min:3', 'max:30', 'regex:/^[a-zA-Z0-9_]+$/', 'unique:users,username'],
@@ -80,14 +81,16 @@ class AuthController extends Controller
         }
 
         $agentId = $data['agent_id'] ?? $data['referral'] ?? $request->input('ref') ?? null;
-        $referredBy = null;
+        $referrer = null;
         if (! empty($agentId)) {
-            $referredBy = User::where('referral_code', $agentId)
+            $referrer = User::where('referral_code', $agentId)
                 ->orWhere('username', $agentId)
-                ->value('referral_code');
+                ->first();
         }
+        $referredBy = $referrer?->referral_code;
+        $hierarchy  = $mlm->resolveRegistrationHierarchy($referrer);
 
-        $user = DB::transaction(function () use ($data, $referredBy, $wallets) {
+        $user = DB::transaction(function () use ($data, $referredBy, $hierarchy, $wallets, $mlm) {
             $user = User::create([
                 'username' => $data['username'] ?? null,
                 'mobile' => $data['mobile'],
@@ -95,10 +98,13 @@ class AuthController extends Controller
                 'password' => $data['password'], // 'hashed' cast handles bcrypt
                 'referral_code' => $this->generateReferralCode(),
                 'referred_by' => $referredBy,
+                'mlm_level' => $hierarchy['mlm_level'],
+                'mlm_parent_id' => $hierarchy['mlm_parent_id'],
             ]);
 
             $user->gamer()->create(['kyc_status' => 'pending']);
             $wallets->getOrCreate($user);
+            $mlm->assignSignupBonus($user);
 
             return $user;
         });

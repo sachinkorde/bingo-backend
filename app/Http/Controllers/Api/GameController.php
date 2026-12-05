@@ -115,14 +115,24 @@ class GameController extends Controller
         }
 
         DB::transaction(function () use ($wallets, $user, $total, $round, $map) {
-            $wallets->debit($user, $total, 'bet', "round:{$round->id}");
+            $debit          = $wallets->debitForBet($user, $total, "round:{$round->id}");
+            $bonusRemaining = $debit['bonus_used'];
 
             foreach ($map as $number => $amount) {
+                $betAmtStr   = number_format($amount, 2, '.', '');
+                $bonusForBet = '0.00';
+
+                if (bccomp($bonusRemaining, '0', 2) > 0) {
+                    $bonusForBet    = bccomp($bonusRemaining, $betAmtStr, 2) >= 0 ? $betAmtStr : $bonusRemaining;
+                    $bonusRemaining = bcsub($bonusRemaining, $bonusForBet, 2);
+                }
+
                 Bet::create([
-                    'round_id' => $round->id,
-                    'user_id'  => $user->id,
-                    'number'   => $number,
-                    'amount'   => number_format($amount, 2, '.', ''),
+                    'round_id'   => $round->id,
+                    'user_id'    => $user->id,
+                    'number'     => $number,
+                    'amount'     => $betAmtStr,
+                    'bonus_used' => $bonusForBet,
                 ]);
             }
         });
@@ -131,6 +141,7 @@ class GameController extends Controller
             'slot_id'   => $round->id,
             'total_bet' => $total,
             'balance'   => $wallets->balance($user),
+            'bonus'     => $wallets->bonus($user),
         ], 'Bets placed.');
     }
 

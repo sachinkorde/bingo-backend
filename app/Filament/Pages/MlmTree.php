@@ -1,0 +1,341 @@
+<?php
+
+namespace App\Filament\Pages;
+
+use App\Filament\Resources\Users\UserResource;
+use App\Models\MlmCommission;
+use App\Models\User;
+use App\Services\MlmService;
+use App\Services\WalletService;
+use App\Support\AdminAccess;
+use BackedEnum;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+class MlmTree extends Page
+{
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShare;
+
+    protected static string|\UnitEnum|null $navigationGroup = 'MLM Network';
+
+    protected static ?string $navigationLabel = 'MLM Tree & Partners';
+
+    protected static ?int $navigationSort = 1;
+
+    protected static ?string $title = 'MLM Network Tree & Partners';
+
+    protected string $view = 'filament.pages.mlm-tree';
+
+    public string $search = '';
+
+    /** @var array<int, bool> */
+    public array $expanded = [];
+
+    public ?int $selectedUserId = null;
+
+    public static function canAccess(): bool
+    {
+        return AdminAccess::canView('mlm_network');
+    }
+
+    public function mount(): void
+    {
+        // Auto-expand Level 1 nodes when there are only a few roots for instant visibility.
+        $l1Ids = User::where('mlm_level', 1)->limit(15)->pluck('id')->all();
+        foreach ($l1Ids as $id) {
+            $this->expanded[$id] = true;
+        }
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('createLevel1')
+                ->label('Create Level 1 Partner')
+                ->icon(Heroicon::OutlinedUserPlus)
+                ->color('primary')
+                ->form([
+                    TextInput::make('name')
+                        ->label('Partner Name')
+                        ->required()
+                        ->maxLength(80),
+                    TextInput::make('mobile')
+                        ->label('Mobile Number (10 digits)')
+                        ->required()
+                        ->regex('/^[6-9]\d{9}$/')
+                        ->unique('users', 'mobile'),
+                    TextInput::make('email')
+                        ->label('Email (optional)')
+                        ->email()
+                        ->unique('users', 'email'),
+                    TextInput::make('password')
+                        ->label('Password')
+                        ->password()
+                        ->required()
+                        ->minLength(6),
+                    TextInput::make('initial_balance')
+                        ->label('Opening Main Balance (₹)')
+                        ->numeric()
+                        ->minValue(0)
+                        ->default(0),
+                ])
+                ->action(function (array $data) {
+                    $user = DB::transaction(function () use ($data) {
+                        do {
+                            $code = 'TRB' . random_int(10000, 99999);
+                        } while (User::where('referral_code', $code)->exists());
+
+                        $user = User::create([
+                            'name'          => $data['name'],
+                            'mobile'        => $data['mobile'],
+                            'email'         => $data['email'] ?? null,
+                            'password'      => $data['password'],
+                            'role'          => 'user',
+                            'status'        => 'active',
+                            'referral_code' => $code,
+                            'mlm_level'     => 1,
+                            'mlm_parent_id' => null,
+                        ]);
+
+                        $user->gamer()->create([
+                            'name'       => $data['name'],
+                            'kyc_status' => 'pending',
+                        ]);
+
+                        $wallets = app(WalletService::class);
+                        $wallets->getOrCreate($user);
+
+                        $initial = (float) ($data['initial_balance'] ?? 0);
+                        if ($initial > 0) {
+                            $wallets->credit($user, $initial, 'deposit', 'admin-l1-opening');
+                        }
+
+                        return $user;
+                    });
+
+                    $this->expanded[$user->id] = true;
+                    $this->selectedUserId = $user->id;
+
+                    Notification::make()
+                        ->title("Level 1 Partner created! Code: {$user->referral_code}")
+                        ->body('Share link: ' . url('/ref/' . $user->referral_code))
+                        ->success()
+                        ->send();
+                }),
+        ];
+    }
+
+    public function toggleExpand(int $userId): void
+    {
+        if (! empty($this->expanded[$userId])) {
+            unset($this->expanded[$userId]);
+        } else {
+            $this->expanded[$userId] = true;
+        }
+    }
+
+    public function selectUser(?int $userId): void
+    {
+        $this->selectedUserId = $userId;
+    }
+
+    public function updatedSearch(): void
+    {
+        $term = trim($this->search);
+        if ($term === '') {
+            return;
+        }
+
+        // Expand upline paths of matching nodes so search results are immediately visible in the tree.
+        $matches = $this->findMatchingUsers($term)->take(20);
+        foreach ($matches as $match) {
+            $this->expandAncestorsOf($match);
+        }
+        if ($matches->count() === 1) {
+            $this->selectedUserId = $matches->first()->id;
+        }
+    }
+
+    /**
+     * Summary stats for Admin + Levels 1..5.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getTierSummaryProperty(): array
+    {
+        $mlm = app(MlmService::class);
+
+        $counts = User::whereNotNull('mlm_level')
+            ->selectRaw('mlm_level, COUNT(*) as total')
+            ->groupBy('mlm_level')
+            ->pluck('total', 'mlm_level');
+
+        $balances = User::join('wallets', 'wallets.user_id', '=', 'users.id')
+            ->whereNotNull('users.mlm_level')
+            ->selectRaw('users.mlm_level, SUM(wallets.balance) as total_balance, SUM(CASE WHEN wallets.balance < 0 THEN 1 ELSE 0 END) as negative_count')
+            ->groupBy('users.mlm_level')
+            ->get()
+            ->keyBy('mlm_level');
+
+        $commissions = MlmCommission::selectRaw('beneficiary_level, SUM(amount) as net_amount')
+            ->groupBy('beneficiary_level')
+            ->pluck('net_amount', 'beneficiary_level');
+
+        $rows = [
+            [
+                'level'          => 0,
+                'label'          => 'Admin (House)',
+                'rate'           => '50%+ base',
+                'users'          => null,
+                'balance'        => null,
+                'negative_count' => 0,
+                'net_mlm'        => (float) ($commissions[0] ?? 0),
+                'badge_color'    => '#6366f1',
+            ],
+        ];
+
+        for ($lvl = 1; $lvl <= 5; $lvl++) {
+            $balRow = $balances->get($lvl);
+            $rows[] = [
+                'level'          => $lvl,
+                'label'          => "Level {$lvl}" . ($lvl >= 4 ? ' (Player)' : ' (Partner)'),
+                'rate'           => $mlm->rateForLevel($lvl) . '%',
+                'users'          => (int) ($counts[$lvl] ?? 0),
+                'balance'        => (float) ($balRow->total_balance ?? 0),
+                'negative_count' => (int) ($balRow->negative_count ?? 0),
+                'net_mlm'        => (float) ($commissions[$lvl] ?? 0),
+                'badge_color'    => match ($lvl) {
+                    1 => '#0ea5e9',
+                    2 => '#8b5cf6',
+                    3 => '#f59e0b',
+                    4 => '#10b981',
+                    default => '#64748b',
+                },
+            ];
+        }
+
+        return $rows;
+    }
+
+    /** Root Level 1 nodes (or matching search results when searching). */
+    public function getRootNodesProperty(): Collection
+    {
+        return User::query()
+            ->where('mlm_level', 1)
+            ->whereNull('mlm_parent_id')
+            ->with(['wallet'])
+            ->withCount('mlmChildren')
+            ->withSum('mlmCommissions', 'amount')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    public function getSearchResultsProperty(): Collection
+    {
+        $term = trim($this->search);
+        if ($term === '') {
+            return collect();
+        }
+
+        return $this->findMatchingUsers($term)->take(12);
+    }
+
+    public function getChildrenFor(int $parentId): Collection
+    {
+        return User::query()
+            ->where('mlm_parent_id', $parentId)
+            ->with(['wallet'])
+            ->withCount('mlmChildren')
+            ->withSum('mlmCommissions', 'amount')
+            ->orderBy('mlm_level')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    public function getSelectedUserProperty(): ?User
+    {
+        if (! $this->selectedUserId) {
+            return null;
+        }
+
+        return User::with(['wallet', 'mlmParent'])
+            ->withCount('mlmChildren')
+            ->withSum('mlmCommissions', 'amount')
+            ->find($this->selectedUserId);
+    }
+
+    public function getSelectedUserBreadcrumbProperty(): array
+    {
+        $user = $this->selectedUser;
+        if (! $user) {
+            return [];
+        }
+
+        $chain = [];
+        $current = $user;
+        $depth = 0;
+        while ($current && $depth < 10) {
+            array_unshift($chain, $current);
+            $current = $current->mlmParent;
+            $depth++;
+        }
+
+        return $chain;
+    }
+
+    public function getSelectedUserLedgerProperty(): Collection
+    {
+        if (! $this->selectedUserId) {
+            return collect();
+        }
+
+        return MlmCommission::with(['round:id,slot_no', 'player:id,name,mobile,mlm_level', 'beneficiary:id,name,mobile,mlm_level'])
+            ->where(function ($q) {
+                $q->where('beneficiary_user_id', $this->selectedUserId)
+                    ->orWhere('player_id', $this->selectedUserId);
+            })
+            ->latest('id')
+            ->take(20)
+            ->get();
+    }
+
+    public function editUrlFor(int $userId): string
+    {
+        return UserResource::getUrl('edit', ['record' => $userId]);
+    }
+
+    private function findMatchingUsers(string $term): Collection
+    {
+        return User::query()
+            ->whereNotNull('mlm_level')
+            ->where(function ($q) use ($term) {
+                $q->where('mobile', 'like', "%{$term}%")
+                    ->orWhere('name', 'like', "%{$term}%")
+                    ->orWhere('referral_code', 'like', "%{$term}%");
+            })
+            ->with(['wallet', 'mlmParent'])
+            ->withCount('mlmChildren')
+            ->withSum('mlmCommissions', 'amount')
+            ->orderBy('mlm_level')
+            ->get();
+    }
+
+    private function expandAncestorsOf(User $user): void
+    {
+        $current = $user;
+        $depth = 0;
+        while ($current->mlm_parent_id && $depth < 10) {
+            $this->expanded[$current->mlm_parent_id] = true;
+            $current = $current->mlmParent;
+            if (! $current) {
+                break;
+            }
+            $depth++;
+        }
+    }
+}

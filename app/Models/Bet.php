@@ -12,15 +12,17 @@ class Bet extends Model
         'user_id',
         'number',
         'amount',
+        'bonus_used',
         'payout',
         'is_winner',
     ];
 
     protected $casts = [
-        'number' => 'integer',
-        'amount' => 'decimal:2',
-        'payout' => 'decimal:2',
-        'is_winner' => 'boolean',
+        'number'     => 'integer',
+        'amount'     => 'decimal:2',
+        'bonus_used' => 'decimal:2',
+        'payout'     => 'decimal:2',
+        'is_winner'  => 'boolean',
     ];
 
     public function round(): BelongsTo

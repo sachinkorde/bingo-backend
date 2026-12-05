@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\MlmCommission;
 use App\Models\Setting;
 use App\Models\WalletTransaction;
+use App\Services\MlmService;
 use Illuminate\Http\Request;
 
 /**
@@ -19,18 +21,22 @@ class ReferralController extends Controller
      * bonus amount (admin-editable from Settings), how many people used it,
      * and how much this player has earned so far.
      */
-    public function summary(Request $request)
+    public function summary(Request $request, MlmService $mlm)
     {
         $user = $request->user();
 
         $bonus = (float) Setting::get('referral_bonus', config('game.referral_bonus', 0));
 
         return $this->ok([
-            'referral_code' => $user->referral_code,
-            'share_link' => url('/ref/' . $user->referral_code),
-            'referral_bonus' => number_format($bonus, 2, '.', ''),
-            'total_referred' => $user->referrals()->count(),
-            'total_earned' => number_format((float) $user->referralEarnings(), 2, '.', ''),
+            'referral_code'    => $user->referral_code,
+            'share_link'       => url('/ref/' . $user->referral_code),
+            'referral_bonus'   => number_format($bonus, 2, '.', ''),
+            'total_referred'   => $user->referrals()->count(),
+            'total_earned'     => number_format((float) $user->referralEarnings(), 2, '.', ''),
+            'mlm_level'        => $user->mlm_level,
+            'mlm_rate_pct'     => (float) $mlm->rateForLevel($user->mlm_level),
+            'total_mlm_earned' => $user->totalMlmNet(),
+            'downline_count'   => $user->downlineCount(),
         ], 'Referral summary');
     }
 
@@ -53,13 +59,46 @@ class ReferralController extends Controller
             ->flip();
 
         $referrals = $user->referrals()->latest('id')->get()->map(fn ($invitee) => [
-            'name' => $invitee->name ?: 'Player',
+            'name'          => $invitee->name ?: 'Player',
             'mobile_masked' => $this->maskMobile($invitee->mobile),
-            'joined_at' => $invitee->created_at->toDateString(),
-            'status' => $earnedInviteeIds->has($invitee->id) ? 'earned' : 'pending',
+            'mlm_level'     => $invitee->mlm_level,
+            'joined_at'     => $invitee->created_at->toDateString(),
+            'status'        => $earnedInviteeIds->has($invitee->id) ? 'earned' : 'pending',
         ]);
 
         return $this->ok(['referrals' => $referrals], 'My referrals');
+    }
+
+    /**
+     * Per-round MLM commission credits (on downline losses) & deductions (on downline wins).
+     */
+    public function commissions(Request $request)
+    {
+        $user = $request->user();
+
+        $rows = MlmCommission::with('player:id,name,mobile,mlm_level')
+            ->where('beneficiary_user_id', $user->id)
+            ->latest('id')
+            ->take(50)
+            ->get()
+            ->map(fn (MlmCommission $c) => [
+                'id'            => $c->id,
+                'round_id'      => $c->round_id,
+                'player_name'   => $c->player?->name ?: 'Player',
+                'player_mobile' => $this->maskMobile($c->player?->mobile),
+                'player_level'  => $c->player_level,
+                'direction'     => $c->direction,
+                'base_amount'   => (string) $c->base_amount,
+                'percentage'    => (string) $c->percentage,
+                'amount'        => (string) $c->amount,
+                'created_at'    => $c->created_at?->toIso8601String(),
+            ]);
+
+        return $this->ok([
+            'mlm_level'        => $user->mlm_level,
+            'total_mlm_earned' => $user->totalMlmNet(),
+            'commissions'      => $rows,
+        ], 'MLM commissions');
     }
 
     /** 9876543210 -> 98••••3210. Mirrors WalletController::maskMobile. */

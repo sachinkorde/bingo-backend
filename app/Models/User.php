@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -26,6 +27,8 @@ class User extends Authenticatable
         'status',
         'referral_code',
         'referred_by',
+        'mlm_level',
+        'mlm_parent_id',
     ];
 
     protected $hidden = [
@@ -38,6 +41,8 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'mlm_level' => 'integer',
+            'mlm_parent_id' => 'integer',
         ];
     }
 
@@ -81,6 +86,86 @@ class User extends Authenticatable
     public function referrals(): HasMany
     {
         return $this->hasMany(User::class, 'referred_by', 'referral_code');
+    }
+
+    public function mlmParent(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'mlm_parent_id');
+    }
+
+    public function mlmChildren(): HasMany
+    {
+        return $this->hasMany(User::class, 'mlm_parent_id');
+    }
+
+    public function mlmCommissions(): HasMany
+    {
+        return $this->hasMany(MlmCommission::class, 'beneficiary_user_id');
+    }
+
+    /**
+     * Walk mlm_parent_id upward and return commissionable ancestors keyed by level (1..4).
+     *
+     * @return array<int, User>
+     */
+    public function mlmAncestors(): array
+    {
+        $ancestors = [];
+        $visited = [$this->id => true];
+        $current = $this;
+        $depth = 0;
+
+        while ($current->mlm_parent_id && $depth < 10) {
+            if (isset($visited[$current->mlm_parent_id])) {
+                break;
+            }
+            $parent = $current->mlmParent;
+            if (! $parent) {
+                break;
+            }
+            $visited[$parent->id] = true;
+
+            if ($parent->mlm_level >= 1 && $parent->mlm_level <= 4 && ! isset($ancestors[$parent->mlm_level])) {
+                $ancestors[$parent->mlm_level] = $parent;
+            }
+
+            $current = $parent;
+            $depth++;
+        }
+
+        // Order bottom-up: Level 4 -> 3 -> 2 -> 1
+        krsort($ancestors);
+
+        return $ancestors;
+    }
+
+    /** Net MLM earnings (loss credits minus win deductions) for this user. */
+    public function totalMlmNet(): string
+    {
+        return number_format((float) $this->mlmCommissions()->sum('amount'), 2, '.', '');
+    }
+
+    /** Total count of all descendants in this user's MLM downline subtree. */
+    public function downlineCount(): int
+    {
+        $count = 0;
+        $queue = [$this->id];
+        $seen = [$this->id => true];
+
+        while (! empty($queue)) {
+            $children = self::whereIn('mlm_parent_id', $queue)->pluck('id')->all();
+            $next = [];
+            foreach ($children as $cid) {
+                if (! isset($seen[$cid])) {
+                    $seen[$cid] = true;
+                    $next[] = $cid;
+                    $count++;
+                }
+            }
+            $queue = $next;
+        }
+
+        return $count;
     }
 
     // ── Helpers ──────────────────────────────────────────────────────

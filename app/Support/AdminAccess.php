@@ -23,6 +23,7 @@ class AdminAccess
         'deposits' => 'Deposits',
         'withdrawals' => 'Withdrawals',
         'transfers' => 'Transfers',
+        'mlm_network' => 'MLM Network',
     ];
 
     public static function current(): ?Admin

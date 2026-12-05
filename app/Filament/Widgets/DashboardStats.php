@@ -5,6 +5,7 @@ namespace App\Filament\Widgets;
 use App\Models\Bet;
 use App\Models\Deposit;
 use App\Models\HouseWallet;
+use App\Models\MlmCommission;
 use App\Models\Round;
 use App\Models\User;
 use App\Models\Withdrawal;
@@ -47,6 +48,9 @@ class DashboardStats extends StatsOverviewWidget
         $jPoolBalance    = (float) (HouseWallet::where('type', 'j_pool')->value('balance')      ?? 0);
         $adminProfitBal  = (float) (HouseWallet::where('type', 'admin_profit')->value('balance') ?? 0);
 
+        $mlmUsersCount   = User::whereNotNull('mlm_level')->count();
+        $mlmUplineNet    = (float) MlmCommission::where('beneficiary_level', '>', 0)->sum('amount');
+
         return [
             Stat::make('Players', number_format($players))
                 ->description($playersToday . ' joined today')
@@ -81,7 +85,12 @@ class DashboardStats extends StatsOverviewWidget
             Stat::make('Admin Profit wallet', '₹' . number_format($adminProfitBal, 2))
                 ->description('Accumulated house profits')
                 ->descriptionIcon('heroicon-m-building-library')
-                ->color('success'),
+                ->color($adminProfitBal >= 0 ? 'success' : 'danger'),
+
+            Stat::make('MLM Network (L1–L5)', number_format($mlmUsersCount) . ' partners')
+                ->description('Upline net ₹' . number_format($mlmUplineNet, 2))
+                ->descriptionIcon('heroicon-m-share')
+                ->color('info'),
         ];
     }
 }

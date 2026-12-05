@@ -72,6 +72,7 @@ class ProfileController extends Controller
             'email' => $user->email,
             'status' => $user->status,
             'referral_code' => $user->referral_code,
+            'mlm_level' => $user->mlm_level,
             'gamer' => $g ? [
                 'id' => $g->id,
                 'user_id' => $g->user_id,

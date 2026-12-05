@@ -17,7 +17,12 @@ class WalletController extends Controller
 {
     public function balance(Request $request, WalletService $wallets)
     {
-        return $this->ok(['balance' => $wallets->balance($request->user())], 'Balance');
+        $user = $request->user();
+
+        return $this->ok([
+            'balance' => $wallets->balance($user),
+            'bonus'   => $wallets->bonus($user),
+        ], 'Balance');
     }
 
     /**
