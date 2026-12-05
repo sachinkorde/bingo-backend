@@ -207,9 +207,8 @@ class MlmTest extends TestCase
             Carbon::setTestNow(Carbon::parse('2026-06-18 10:00:00')->addMinutes($slotCounter));
             $session = $rounds->currentSession();
 
-            // Place ₹100 cash on number 1 and ₹200 cash... wait: if only ₹100 on 1, selectWinningNumber picks 1!
-            // To ensure the actor LOSES ₹100 cleanly: actor bets ₹100 on number 1, and a standalone player bets ₹50 on 2.
-            // Wait: lowest bet wins (0 with ₹0 wins!), OR simply let actor bet ₹100 on 1 -> 0 has ₹0 bet so 0 wins and actor loses ₹100!
+            // Lowest bet wins (0 with ₹0 wins), so actor betting ₹100 on 1 loses ₹100 cleanly.
+            $this->app['auth']->forgetGuards();
             $token = $actor->createToken('test')->plainTextToken;
             $this->withToken($token)->postJson('/api/place-bid', [
                 'slot_no' => $session->slot_no,
@@ -277,6 +276,7 @@ class MlmTest extends TestCase
         $t5 = $tree[5]->createToken('test')->plainTextToken;
         $tS = $standalone->createToken('test')->plainTextToken;
 
+        $this->app['auth']->forgetGuards();
         $this->withToken($t5)->postJson('/api/place-bid', [
             'slot_no' => $session->slot_no,
             'bids'    => json_encode([['0' => 100]]),
@@ -286,6 +286,7 @@ class MlmTest extends TestCase
         for ($i = 1; $i <= 9; $i++) {
             $otherBids[(string) $i] = 500;
         }
+        $this->app['auth']->forgetGuards();
         $this->withToken($tS)->postJson('/api/place-bid', [
             'slot_no' => $session->slot_no,
             'bids'    => json_encode([$otherBids]),
@@ -309,6 +310,7 @@ class MlmTest extends TestCase
         $this->assertEquals('20.00',  $tree[1]->wallet()->first()->balance);
 
         // Negative balance account cannot transfer (bonus is non-withdrawable) or bet once bonus is 0
+        $this->app['auth']->forgetGuards();
         $t4 = $tree[4]->createToken('test')->plainTextToken;
         $this->withToken($t4)->postJson('/api/transfer', [
             'recipient' => $tree[5]->mobile,

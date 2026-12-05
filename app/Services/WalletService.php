@@ -27,6 +27,7 @@ class WalletService
     public function credit(User $user, string|float $amount, string $type, ?string $reference = null, array $meta = []): WalletTransaction
     {
         $amount = $this->normalize($amount);
+        $this->getOrCreate($user);
 
         return DB::transaction(function () use ($user, $amount, $type, $reference, $meta) {
             $wallet = Wallet::where('user_id', $user->id)->lockForUpdate()->firstOrFail();
