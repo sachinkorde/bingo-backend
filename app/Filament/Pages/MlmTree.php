@@ -38,6 +38,12 @@ class MlmTree extends Page
 
     public ?int $selectedUserId = null;
 
+    /** Tier card currently drilled into: 0 = Admin, 1..5 = level, null = closed. */
+    public ?int $focusLevel = null;
+
+    /** Which pane of the drill-down is showing: rounds | members | ledger. */
+    public string $detailTab = 'rounds';
+
     public static function canAccess(): bool
     {
         return AdminAccess::canView('mlm_network');
@@ -301,6 +307,127 @@ class MlmTree extends Page
             })
             ->latest('id')
             ->take(20)
+            ->get();
+    }
+
+    /* ───────────────── Tier drill-down ───────────────── */
+
+    public function focusTier(?int $level): void
+    {
+        $this->focusLevel = ($this->focusLevel === $level) ? null : $level;
+        $this->detailTab = 'rounds';
+    }
+
+    public function setDetailTab(string $tab): void
+    {
+        $this->detailTab = $tab;
+    }
+
+    /** Headline figures for the tier currently opened. */
+    public function getLevelMetaProperty(): ?array
+    {
+        if ($this->focusLevel === null) {
+            return null;
+        }
+
+        $lvl = $this->focusLevel;
+
+        $agg = MlmCommission::where('beneficiary_level', $lvl)
+            ->selectRaw("
+                COUNT(*) as rows_count,
+                COUNT(DISTINCT round_id) as rounds_count,
+                COUNT(DISTINCT player_id) as players_count,
+                COALESCE(SUM(CASE WHEN direction = 'loss_credit' THEN amount ELSE 0 END), 0) as credited,
+                COALESCE(SUM(CASE WHEN direction = 'win_debit'  THEN amount ELSE 0 END), 0) as debited,
+                COALESCE(SUM(amount), 0) as net
+            ")->first();
+
+        $tier = collect($this->tierSummary)->firstWhere('level', $lvl);
+
+        return [
+            'level'         => $lvl,
+            'label'         => $tier['label'] ?? "Level {$lvl}",
+            'rate'          => $tier['rate'] ?? '',
+            'color'         => $tier['badge_color'] ?? '#64748b',
+            'users'         => $tier['users'] ?? null,
+            'balance'       => $tier['balance'] ?? null,
+            'rows_count'    => (int) ($agg->rows_count ?? 0),
+            'rounds_count'  => (int) ($agg->rounds_count ?? 0),
+            'players_count' => (int) ($agg->players_count ?? 0),
+            'credited'      => (float) ($agg->credited ?? 0),
+            'debited'       => (float) ($agg->debited ?? 0),
+            'net'           => (float) ($agg->net ?? 0),
+        ];
+    }
+
+    /** Round-by-round win/loss roll-up for the opened tier. */
+    public function getLevelRoundsProperty(): Collection
+    {
+        if ($this->focusLevel === null) {
+            return collect();
+        }
+
+        return MlmCommission::query()
+            ->leftJoin('rounds', 'rounds.id', '=', 'mlm_commissions.round_id')
+            ->where('mlm_commissions.beneficiary_level', $this->focusLevel)
+            ->selectRaw("
+                mlm_commissions.round_id as round_id,
+                rounds.slot_no as slot_no,
+                rounds.winning_number as winning_number,
+                rounds.winning_is_j as winning_is_j,
+                rounds.total_bet as total_bet,
+                rounds.total_payout as total_payout,
+                rounds.settled_at as settled_at,
+                COUNT(*) as rows_count,
+                COUNT(DISTINCT mlm_commissions.player_id) as players_count,
+                COALESCE(SUM(CASE WHEN mlm_commissions.direction = 'loss_credit' THEN mlm_commissions.amount ELSE 0 END), 0) as credited,
+                COALESCE(SUM(CASE WHEN mlm_commissions.direction = 'win_debit'  THEN mlm_commissions.amount ELSE 0 END), 0) as debited,
+                COALESCE(SUM(mlm_commissions.amount), 0) as net
+            ")
+            ->groupBy(
+                'mlm_commissions.round_id', 'rounds.slot_no', 'rounds.winning_number',
+                'rounds.winning_is_j', 'rounds.total_bet', 'rounds.total_payout', 'rounds.settled_at'
+            )
+            ->orderByDesc('mlm_commissions.round_id')
+            ->limit(60)
+            ->get();
+    }
+
+    /** Every partner sitting at the opened tier, with their own win/loss split. */
+    public function getLevelMembersProperty(): Collection
+    {
+        if (! $this->focusLevel) {          // Admin (0) has no member rows
+            return collect();
+        }
+
+        return User::query()
+            ->where('mlm_level', $this->focusLevel)
+            ->with(['wallet'])
+            ->withCount('mlmChildren')
+            ->withSum('mlmCommissions', 'amount')
+            ->withSum(['mlmCommissions as credited_sum' => fn ($q) => $q->where('direction', 'loss_credit')], 'amount')
+            ->withSum(['mlmCommissions as debited_sum'  => fn ($q) => $q->where('direction', 'win_debit')], 'amount')
+            ->withCount(['mlmCommissions as rounds_count' => fn ($q) => $q->select(DB::raw('COUNT(DISTINCT round_id)'))])
+            ->orderByDesc('mlm_commissions_sum_amount')
+            ->get();
+    }
+
+    /** Individual ledger lines for the opened tier. */
+    public function getLevelTransactionsProperty(): Collection
+    {
+        if ($this->focusLevel === null) {
+            return collect();
+        }
+
+        return MlmCommission::query()
+            ->with([
+                'round:id,slot_no,winning_number,winning_is_j',
+                'player:id,name,mobile,mlm_level',
+                'beneficiary:id,name,mobile,mlm_level',
+            ])
+            ->where('beneficiary_level', $this->focusLevel)
+            ->latest('id')
+            ->limit(150)
             ->get();
     }
 
