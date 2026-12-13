@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\AppVersion;
+use App\Support\ApkReferralStamp;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -20,9 +21,7 @@ Route::get('/', function () {
 })->name('home');
 
 Route::get('/ref/{code}', function (string $code) {
-    // A sideloaded APK cannot receive data from the link, so this page copies
-    // the code to the clipboard for the app's signup screen to read.
-    return view('referral', ['code' => $code]);
+    return redirect()->route('download.apk', ['ref' => $code]);
 })->name('referral.link');
 
 /*
@@ -53,9 +52,26 @@ Route::get('/download/apk', function () {
         ? 'RealBingo-' . $version->version_name . '.apk'
         : basename($path);
 
-    return response()->download($path, $name, [
-        'Content-Type' => 'application/vnd.android.package-archive',
-    ]);
+    $headers = ['Content-Type' => 'application/vnd.android.package-archive'];
+
+    // A share link carries the referral code: write it into this copy of the
+    // APK so the signup screen can fill it in. The file on disk is not changed.
+    $code = request('ref');
+    if (is_string($code) && preg_match('/^[A-Za-z0-9_]{1,30}$/', $code)) {
+        try {
+            $plan = ApkReferralStamp::plan($path, $code);
+
+            return response()->streamDownload(
+                fn () => ApkReferralStamp::stream($path, $plan),
+                $name,
+                $headers + ['Content-Length' => (string) $plan['size']],
+            );
+        } catch (RuntimeException $e) {
+            report($e); // Still hand out the app, just without the code.
+        }
+    }
+
+    return response()->download($path, $name, $headers);
 })->name('download.apk');
 
 Route::view('/terms', 'legal.terms')->name('terms');

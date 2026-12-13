@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Support\ApkReferralStamp;
 use App\Models\User;
 use App\Services\OtpService;
 use App\Services\WalletService;
@@ -88,12 +89,20 @@ class ReferralApiTest extends TestCase
         $this->assertStringContainsString('/ref/' . $inviter->referral_code, $res->json('data.share_link'));
     }
 
-    public function test_referral_link_shows_code_and_download_button(): void
+    public function test_referral_link_web_redirect(): void
     {
-        $this->get('/ref/TRB12345')
-            ->assertOk()
-            ->assertSee('TRB12345')
-            ->assertSee(route('download.apk', ['ref' => 'TRB12345']), false);
+        $res = $this->get('/ref/TRB12345');
+        $res->assertRedirect(route('download.apk', ['ref' => 'TRB12345']));
+    }
+
+    public function test_download_with_ref_writes_the_code_into_the_apk(): void
+    {
+        ini_set('memory_limit', '512M'); // the whole APK is captured below
+        $res = $this->get('/download/apk?ref=TRB12345')->assertOk();
+        $body = $res->streamedContent();
+
+        $this->assertSame((int) $res->headers->get('Content-Length'), strlen($body));
+        $this->assertStringContainsString(pack('V', ApkReferralStamp::ID) . 'TRB12345', $body);
     }
 
     public function test_agent_id_auto_referral_attribution_and_first_deposit_bonus(): void
