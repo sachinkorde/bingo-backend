@@ -68,6 +68,7 @@ class ProfileController extends Controller
         return [
             'id' => $user->id,
             'role' => $user->role,
+            'username' => $user->username,
             'mobile' => $user->mobile,
             'email' => $user->email,
             'status' => $user->status,

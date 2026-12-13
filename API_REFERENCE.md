@@ -28,7 +28,7 @@ Not called by Unity: only `server-time` (used by the dashboard corner clock; the
 
 | # | Method | Link | Auth | Parameters | Returns | Unity method |
 |---|--------|------|------|------------|---------|--------------|
-| 8 | GET | `/api/profile` | Bearer | — | `data{ id, role, mobile, email, status, referral_code, gamer{ name, gender, date_of_birth, address, adhar_number, pan_number, *_document, profile_image, kyc_status, total_cash, total_bonus } }`, `is_disabled`, `is_deleted` | `APIManager.GetProfile` ✅ |
+| 8 | GET | `/api/profile` | Bearer | — | `data{ id, role, username, mobile, email, status, referral_code, mlm_level, gamer{ name, gender, date_of_birth, address, adhar_number, pan_number, *_document, profile_image, kyc_status, total_cash, total_bonus } }`, `is_disabled`, `is_deleted` | `APIManager.GetProfile` ✅ |
 | 9 | POST | `/api/profile` | Bearer | `name`, `gender` (male/female/other), `date_of_birth`, `address`, `adhar_number`, `pan_number`, `profile_image` (file), `adhar_document` (file), `pan_document` (file) | updated profile | `APIManager.UpdateProfile` ✅ |
 | 10 | GET | `/api/bank-detail` | Bearer | — | `data{ account_holder_name, account_number, ifsc_code, upi_id, name, branch, document, status }` | `APIManager.GetBankDetails` ✅ |
 | 11 | POST | `/api/bank-detail` | Bearer | `name`, `branch`, `account_holder_name`, `account_number`, `ifsc_code`, `upi_id`, `document` (file) | updated bank detail | `APIManager.EditBankDetails` ✅ |

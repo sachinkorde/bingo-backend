@@ -47,4 +47,24 @@ class ProfileTest extends TestCase
         $this->assertSame('verified', $res->json('data.gamer.kyc_status'));
         $this->assertSame(1, $user->fresh()->gamer()->count());
     }
+
+    public function test_profile_returns_username_mobile_email_and_level(): void
+    {
+        $user = User::factory()->create([
+            'username' => 'player_one',
+            'mobile' => '9876560003',
+            'email' => 'player_one@example.com',
+            'referral_code' => 'TRB77777',
+            'mlm_level' => 3,
+        ]);
+
+        $token = $user->createToken('test')->plainTextToken;
+
+        $this->withToken($token)->getJson('/api/profile')
+            ->assertOk()
+            ->assertJsonPath('data.username', 'player_one')
+            ->assertJsonPath('data.mobile', '9876560003')
+            ->assertJsonPath('data.email', 'player_one@example.com')
+            ->assertJsonPath('data.mlm_level', 3);
+    }
 }
