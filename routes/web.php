@@ -20,7 +20,9 @@ Route::get('/', function () {
 })->name('home');
 
 Route::get('/ref/{code}', function (string $code) {
-    return redirect()->route('download.apk', ['ref' => $code]);
+    // A sideloaded APK cannot receive data from the link, so this page copies
+    // the code to the clipboard for the app's signup screen to read.
+    return view('referral', ['code' => $code]);
 })->name('referral.link');
 
 /*

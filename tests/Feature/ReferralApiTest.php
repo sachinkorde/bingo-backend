@@ -88,10 +88,12 @@ class ReferralApiTest extends TestCase
         $this->assertStringContainsString('/ref/' . $inviter->referral_code, $res->json('data.share_link'));
     }
 
-    public function test_referral_link_web_redirect(): void
+    public function test_referral_link_shows_code_and_download_button(): void
     {
-        $res = $this->get('/ref/TRB12345');
-        $res->assertRedirect(route('download.apk', ['ref' => 'TRB12345']));
+        $this->get('/ref/TRB12345')
+            ->assertOk()
+            ->assertSee('TRB12345')
+            ->assertSee(route('download.apk', ['ref' => 'TRB12345']), false);
     }
 
     public function test_agent_id_auto_referral_attribution_and_first_deposit_bonus(): void
