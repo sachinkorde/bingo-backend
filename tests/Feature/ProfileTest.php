@@ -45,12 +45,14 @@ class ProfileTest extends TestCase
 
         $this->assertSame('Existing Name', $res->json('data.gamer.name'));
         $this->assertSame('verified', $res->json('data.gamer.kyc_status'));
+        $this->assertSame('Existing Name', $res->json('data.name'));
         $this->assertSame(1, $user->fresh()->gamer()->count());
     }
 
     public function test_profile_returns_username_mobile_email_and_level(): void
     {
         $user = User::factory()->create([
+            'name' => 'Player One',
             'username' => 'player_one',
             'mobile' => '9876560003',
             'email' => 'player_one@example.com',
@@ -62,6 +64,7 @@ class ProfileTest extends TestCase
 
         $this->withToken($token)->getJson('/api/profile')
             ->assertOk()
+            ->assertJsonPath('data.name', 'Player One')
             ->assertJsonPath('data.username', 'player_one')
             ->assertJsonPath('data.mobile', '9876560003')
             ->assertJsonPath('data.email', 'player_one@example.com')

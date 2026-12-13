@@ -68,6 +68,8 @@ class ProfileController extends Controller
         return [
             'id' => $user->id,
             'role' => $user->role,
+            // Set by the player on the profile screen, or by an admin on the user.
+            'name' => $g?->name ?: $user->name,
             'username' => $user->username,
             'mobile' => $user->mobile,
             'email' => $user->email,
