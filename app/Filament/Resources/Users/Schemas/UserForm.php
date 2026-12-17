@@ -52,6 +52,8 @@ class UserForm
                     ->searchable(['name', 'mobile', 'referral_code'])
                     ->preload()
                     ->nullable(),
+                TextInput::make('state'),
+                TextInput::make('district'),
                 TextInput::make('referral_code')
                     ->helperText('Leave blank on create to auto-generate.'),
                 TextInput::make('referred_by')

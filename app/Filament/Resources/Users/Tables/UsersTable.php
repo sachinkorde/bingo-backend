@@ -69,6 +69,10 @@ class UsersTable
                     ->badge()
                     ->color(fn ($record) => $record->isSuspicious() ? 'danger' : 'gray')
                     ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('district')
+                    ->description(fn ($record) => $record->state)
+                    ->searchable()
+                    ->toggleable(),
                 TextColumn::make('referral_code')
                     ->copyable()
                     ->searchable(),

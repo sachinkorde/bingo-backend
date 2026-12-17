@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\MlmInvite;
 use App\Models\User;
 use App\Services\MlmService;
 use App\Services\OtpService;
@@ -76,22 +77,43 @@ class AuthController extends Controller
             'otp.required' => 'Please enter the OTP.',
         ]);
 
+        $agentId = $data['agent_id'] ?? $data['referral'] ?? $request->input('ref') ?? null;
+
+        // A Level 1 invite only works for the mobile number the admin entered,
+        // which the OTP below proves belongs to this person.
+        $invite = empty($agentId) ? null : MlmInvite::where('code', $agentId)->first();
+        if ($invite && $invite->used_at) {
+            return $this->fail('This invite link has already been used.', 422);
+        }
+        if ($invite && $invite->mobile !== $data['mobile']) {
+            return $this->fail('This invite link is for a different mobile number.', 422);
+        }
+
         if (! $otp->verify($data['mobile'], 'register', $data['otp'])) {
             return $this->fail('Invalid or expired OTP.', 422);
         }
 
-        $agentId = $data['agent_id'] ?? $data['referral'] ?? $request->input('ref') ?? null;
         $referrer = null;
-        if (! empty($agentId)) {
+        if (! $invite && ! empty($agentId)) {
             $referrer = User::where('referral_code', $agentId)
                 ->orWhere('username', $agentId)
                 ->first();
         }
         $referredBy = $referrer?->referral_code;
-        $hierarchy  = $mlm->resolveRegistrationHierarchy($referrer);
+        $hierarchy  = $invite
+            ? ['mlm_level' => 1, 'mlm_parent_id' => null]
+            : $mlm->resolveRegistrationHierarchy($referrer);
 
-        $user = DB::transaction(function () use ($data, $referredBy, $hierarchy, $wallets, $mlm) {
+        $user = DB::transaction(function () use ($data, $referredBy, $hierarchy, $invite, $wallets, $mlm) {
+            // Claim the invite atomically, so two signups cannot both use it.
+            if ($invite && MlmInvite::whereKey($invite->id)->whereNull('used_at')->update(['used_at' => now()]) === 0) {
+                return null;
+            }
+
             $user = User::create([
+                'name' => $invite?->name,
+                'state' => $invite?->state,
+                'district' => $invite?->district,
                 'username' => $data['username'] ?? null,
                 'mobile' => $data['mobile'],
                 'email' => $data['email'] ?? null,
@@ -102,12 +124,17 @@ class AuthController extends Controller
                 'mlm_parent_id' => $hierarchy['mlm_parent_id'],
             ]);
 
-            $user->gamer()->create(['kyc_status' => 'pending']);
+            $user->gamer()->create(['name' => $invite?->name, 'kyc_status' => 'pending']);
+            $invite?->update(['user_id' => $user->id]);
             $wallets->getOrCreate($user);
             $mlm->assignSignupBonus($user);
 
             return $user;
         });
+
+        if (! $user) {
+            return $this->fail('This invite link has already been used.', 422);
+        }
 
         $token = $user->createToken('app')->plainTextToken;
 

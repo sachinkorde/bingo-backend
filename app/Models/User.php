@@ -29,6 +29,8 @@ class User extends Authenticatable
         'referred_by',
         'mlm_level',
         'mlm_parent_id',
+        'state',
+        'district',
     ];
 
     protected $hidden = [

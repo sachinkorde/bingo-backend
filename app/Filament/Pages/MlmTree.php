@@ -4,12 +4,13 @@ namespace App\Filament\Pages;
 
 use App\Filament\Resources\Users\UserResource;
 use App\Models\MlmCommission;
+use App\Models\MlmInvite;
 use App\Models\User;
 use App\Services\MlmService;
-use App\Services\WalletService;
 use App\Support\AdminAccess;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -62,9 +63,10 @@ class MlmTree extends Page
     {
         return [
             Action::make('createLevel1')
-                ->label('Create Level 1 Partner')
+                ->label('Invite Level 1 Partner')
                 ->icon(Heroicon::OutlinedUserPlus)
                 ->color('primary')
+                ->modalDescription('The partner signs up from the link with this mobile number and sets their own password.')
                 ->form([
                     TextInput::make('name')
                         ->label('Partner Name')
@@ -74,63 +76,25 @@ class MlmTree extends Page
                         ->label('Mobile Number (10 digits)')
                         ->required()
                         ->regex('/^[6-9]\d{9}$/')
-                        ->unique('users', 'mobile'),
-                    TextInput::make('email')
-                        ->label('Email (optional)')
-                        ->email()
-                        ->unique('users', 'email'),
-                    TextInput::make('password')
-                        ->label('Password')
-                        ->password()
+                        ->unique('users', 'mobile')
+                        ->unique('mlm_invites', 'mobile'),
+                    Select::make('state')
                         ->required()
-                        ->minLength(6),
-                    TextInput::make('initial_balance')
-                        ->label('Opening Main Balance (₹)')
-                        ->numeric()
-                        ->minValue(0)
-                        ->default(0),
+                        ->searchable()
+                        ->options(array_combine(MlmInvite::STATES, MlmInvite::STATES)),
+                    TextInput::make('district')
+                        ->required()
+                        ->maxLength(80),
                 ])
                 ->action(function (array $data) {
-                    $user = DB::transaction(function () use ($data) {
-                        do {
-                            $code = 'TRB' . random_int(10000, 99999);
-                        } while (User::where('referral_code', $code)->exists());
-
-                        $user = User::create([
-                            'name'          => $data['name'],
-                            'mobile'        => $data['mobile'],
-                            'email'         => $data['email'] ?? null,
-                            'password'      => $data['password'],
-                            'role'          => 'user',
-                            'status'        => 'active',
-                            'referral_code' => $code,
-                            'mlm_level'     => 1,
-                            'mlm_parent_id' => null,
-                        ]);
-
-                        $user->gamer()->create([
-                            'name'       => $data['name'],
-                            'kyc_status' => 'pending',
-                        ]);
-
-                        $wallets = app(WalletService::class);
-                        $wallets->getOrCreate($user);
-
-                        $initial = (float) ($data['initial_balance'] ?? 0);
-                        if ($initial > 0) {
-                            $wallets->credit($user, $initial, 'deposit', 'admin-l1-opening');
-                        }
-
-                        return $user;
-                    });
-
-                    $this->expanded[$user->id] = true;
-                    $this->selectedUserId = $user->id;
+                    $invite = MlmInvite::create($data + ['code' => MlmInvite::generateCode()]);
 
                     Notification::make()
-                        ->title("Level 1 Partner created! Code: {$user->referral_code}")
-                        ->body('Share link: ' . url('/ref/' . $user->referral_code))
+                        ->title('Level 1 invite created')
+                        ->body('Send this link to ' . $invite->name . ': ' . $invite->link()
+                            . ' — it also appears under MLM Network → Level 1 Invites.')
                         ->success()
+                        ->persistent()
                         ->send();
                 }),
         ];
