@@ -55,7 +55,35 @@ class MlmInviteTest extends TestCase
 
         $invite = MlmInvite::where('mobile', '9811111111')->firstOrFail();
         $this->assertStringStartsWith('INV', $invite->code);
+        $this->assertSame('Pune', $invite->district);
         $this->assertSame(0, User::count());
+    }
+
+    public function test_district_must_belong_to_the_state_or_be_typed_as_other(): void
+    {
+        $this->actingAs(Admin::create([
+            'name' => 'Super', 'email' => 'super-district@x.com', 'password' => 'secret123',
+            'role' => 'superadmin', 'status' => 'active',
+        ]), 'admin');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->assertContains('Pune', MlmInvite::districtOptions('Maharashtra'));
+        $this->assertNotContains('Pune', MlmInvite::districtOptions('Kerala'));
+
+        Livewire::test(MlmTree::class)
+            ->callAction('createLevel1', [
+                'name' => 'Asha', 'mobile' => '9844444444', 'state' => 'Kerala', 'district' => 'Pune',
+            ])
+            ->assertHasActionErrors(['district']);
+
+        Livewire::test(MlmTree::class)
+            ->callAction('createLevel1', [
+                'name' => 'Asha', 'mobile' => '9844444444', 'state' => 'Goa',
+                'district' => MlmInvite::OTHER_DISTRICT, 'district_other' => ' Kushavati ',
+            ])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame('Kushavati', MlmInvite::where('mobile', '9844444444')->value('district'));
     }
 
     public function test_invited_partner_signs_up_as_level_1_with_own_password(): void

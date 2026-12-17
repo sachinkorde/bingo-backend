@@ -12,6 +12,8 @@ use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
@@ -81,12 +83,29 @@ class MlmTree extends Page
                     Select::make('state')
                         ->required()
                         ->searchable()
-                        ->options(array_combine(MlmInvite::STATES, MlmInvite::STATES)),
-                    TextInput::make('district')
+                        ->options(MlmInvite::stateOptions())
+                        ->live()
+                        ->afterStateUpdated(fn (Set $set) => $set('district', null)),
+                    Select::make('district')
                         ->required()
-                        ->maxLength(80),
+                        ->searchable()
+                        ->options(fn (Get $get) => MlmInvite::districtOptions($get('state')))
+                        ->in(fn (Get $get) => array_keys(MlmInvite::districtOptions($get('state'))))
+                        ->disabled(fn (Get $get) => blank($get('state')))
+                        ->placeholder(fn (Get $get) => blank($get('state')) ? 'Select a state first' : 'Select a district')
+                        ->live(),
+                    TextInput::make('district_other')
+                        ->label('District name')
+                        ->required()
+                        ->maxLength(80)
+                        ->visible(fn (Get $get) => $get('district') === MlmInvite::OTHER_DISTRICT),
                 ])
                 ->action(function (array $data) {
+                    if ($data['district'] === MlmInvite::OTHER_DISTRICT) {
+                        $data['district'] = trim($data['district_other']);
+                    }
+                    unset($data['district_other']);
+
                     $invite = MlmInvite::create($data + ['code' => MlmInvite::generateCode()]);
 
                     Notification::make()

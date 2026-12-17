@@ -7,15 +7,26 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class MlmInvite extends Model
 {
-    public const STATES = [
-        'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa',
-        'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala',
-        'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland',
-        'Odisha', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura',
-        'Uttar Pradesh', 'Uttarakhand', 'West Bengal',
-        'Andaman and Nicobar Islands', 'Chandigarh', 'Dadra and Nagar Haveli and Daman and Diu',
-        'Delhi', 'Jammu and Kashmir', 'Ladakh', 'Lakshadweep', 'Puducherry',
-    ];
+    public const OTHER_DISTRICT = 'Other';
+
+    /** @return array<string, string> */
+    public static function stateOptions(): array
+    {
+        $states = array_keys(config('india.districts'));
+
+        return array_combine($states, $states);
+    }
+
+    /** Districts of $state, plus "Other" for one missing from config/india.php. */
+    public static function districtOptions(?string $state): array
+    {
+        $districts = config("india.districts.{$state}", []);
+        if (! $state || ! $districts) {
+            return [];
+        }
+
+        return array_combine($districts, $districts) + [self::OTHER_DISTRICT => 'Other (type it)'];
+    }
 
     protected $fillable = ['code', 'name', 'mobile', 'state', 'district', 'user_id', 'used_at'];
 
