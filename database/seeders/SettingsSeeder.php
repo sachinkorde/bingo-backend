@@ -36,6 +36,8 @@ class SettingsSeeder extends Seeder
             'mlm_level_4_pct'               => ['5',   'MLM Level 4 commission/deduction % (default 5%)'],
             'mlm_player_bonus_points'       => ['100', 'Non-withdrawable bonus points granted to Level 4 & 5 signups'],
             'mlm_commission_on_bonus_bets'  => ['0',   'Pay upline cash MLM commissions when bonus points are lost (1=yes, 0=no)'],
+            'test_points_enabled'           => ['0',   'TESTING: give every player free bonus points (1=on, 0=off takes unused points back)'],
+            'test_points_amount'            => ['100000', 'TESTING: bonus points each player gets while test points are on'],
         ];
 
         foreach ($mlmSettings as $key => [$value, $label]) {

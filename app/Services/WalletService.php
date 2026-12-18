@@ -142,6 +142,10 @@ class WalletService
             }
             if (bccomp($bonusUsed, '0', 2) > 0) {
                 $wallet->bonus = bcsub((string) $wallet->bonus, $bonusUsed, 2);
+
+                // Bets spend test points before any other bonus points.
+                $testLeft = bcsub((string) $wallet->test_points, $bonusUsed, 2);
+                $wallet->test_points = bccomp($testLeft, '0', 2) > 0 ? $testLeft : '0.00';
             }
             $wallet->save();
 

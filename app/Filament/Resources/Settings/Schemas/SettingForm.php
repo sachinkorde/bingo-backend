@@ -70,6 +70,25 @@ class SettingForm
                     ->helperText('Forces J to win on the upcoming round, then resets automatically.')
                     ->visible(fn ($record) => $record?->key === 'j_force_next_round'),
 
+                // ── Test points (testing only) ────────────────────────────────
+                Select::make('value')
+                    ->label('Test Points')
+                    ->options([
+                        '1' => 'On (every player gets test bonus points)',
+                        '0' => 'Off (unused test points are taken back)',
+                    ])
+                    ->required()
+                    ->helperText('For testing only. Takes effect for all players as soon as you save.')
+                    ->visible(fn ($record) => $record?->key === 'test_points_enabled'),
+
+                TextInput::make('value')
+                    ->label('Test points per player')
+                    ->numeric()
+                    ->minValue(0)
+                    ->required()
+                    ->helperText('Used for the next grant. Players who already hold test points keep their current amount.')
+                    ->visible(fn ($record) => $record?->key === 'test_points_amount'),
+
                 // ── Max bet per number ────────────────────────────────────────
                 TextInput::make('value')
                     ->label('Max Bet per Number (₹)')
@@ -148,6 +167,8 @@ class SettingForm
                         'max_bet_per_number',
                         'transfer_max_per_day',
                         'j_pool_pct',
+                        'test_points_enabled',
+                        'test_points_amount',
                         'j_max_per_hour',
                         'j_delay_min_rounds',
                         'j_delay_max_rounds',

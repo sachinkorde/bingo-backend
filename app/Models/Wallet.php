@@ -11,11 +11,13 @@ class Wallet extends Model
         'user_id',
         'balance',
         'bonus',
+        'test_points',
     ];
 
     protected $casts = [
         'balance' => 'decimal:2',
         'bonus' => 'decimal:2',
+        'test_points' => 'decimal:2',
     ];
 
     public function user(): BelongsTo

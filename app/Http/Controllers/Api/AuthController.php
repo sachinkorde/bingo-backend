@@ -7,6 +7,7 @@ use App\Models\MlmInvite;
 use App\Models\User;
 use App\Services\MlmService;
 use App\Services\OtpService;
+use App\Services\TestPointsService;
 use App\Services\WalletService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -128,6 +129,7 @@ class AuthController extends Controller
             $invite?->update(['user_id' => $user->id]);
             $wallets->getOrCreate($user);
             $mlm->assignSignupBonus($user);
+            app(TestPointsService::class)->grant($user);
 
             return $user;
         });

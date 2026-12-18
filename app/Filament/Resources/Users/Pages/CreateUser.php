@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Users\Pages;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\User;
 use App\Services\MlmService;
+use App\Services\TestPointsService;
 use App\Services\WalletService;
 use Filament\Resources\Pages\CreateRecord;
 
@@ -42,5 +43,6 @@ class CreateUser extends CreateRecord
         $user->gamer()->firstOrCreate(['kyc_status' => 'pending']);
         app(WalletService::class)->getOrCreate($user);
         app(MlmService::class)->assignSignupBonus($user);
+        app(TestPointsService::class)->grant($user);
     }
 }
