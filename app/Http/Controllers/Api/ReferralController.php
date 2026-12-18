@@ -88,6 +88,7 @@ class ReferralController extends Controller
                 'player_mobile' => $this->maskMobile($c->player?->mobile),
                 'player_level'  => $c->player_level,
                 'direction'     => $c->direction,
+                'wallet'        => $c->wallet_bucket === 'test' ? 'test_points' : 'cash',
                 'base_amount'   => (string) $c->base_amount,
                 'percentage'    => (string) $c->percentage,
                 'amount'        => (string) $c->amount,

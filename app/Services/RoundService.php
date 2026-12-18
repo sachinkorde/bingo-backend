@@ -187,29 +187,41 @@ class RoundService
                 ? (int) config('game.j_multiplier', 20)
                 : (int) config('game.payout_multiplier', 9);
 
-            $totalPayout = '0';
+            $totalPayout     = '0';
+            $totalCashPayout = '0'; // test-point winnings are not real money
 
             // Pay winners.
             foreach ($bets as $bet) {
                 if ((int) $bet->number === $winning) {
                     $payout          = bcmul((string) $bet->amount, (string) $multiplier, 2);
-                    $bet->is_winner  = true;
-                    $bet->payout     = $payout;
+
+                    // The share won with test points goes back as test points, never cash.
+                    $testPayout = bccomp((string) $bet->test_points_used, '0', 2) > 0
+                        ? bcdiv(bcmul($payout, (string) $bet->test_points_used, 6), (string) $bet->amount, 2)
+                        : '0.00';
+                    $cashPayout = bcsub($payout, $testPayout, 2);
+
+                    $bet->is_winner   = true;
+                    $bet->payout      = $payout;
+                    $bet->test_payout = $testPayout;
                     $bet->save();
 
-                    $this->wallets->credit(
-                        $bet->user, $payout, 'payout',
-                        "round:{$round->id}",
-                        ['number' => $this->serializeWinner($winning)]
-                    );
-                    $totalPayout = bcadd($totalPayout, $payout, 2);
+                    $meta = ['number' => $this->serializeWinner($winning)];
+                    if (bccomp($cashPayout, '0', 2) > 0) {
+                        $this->wallets->credit($bet->user, $cashPayout, 'payout', "round:{$round->id}", $meta);
+                    }
+                    if (bccomp($testPayout, '0', 2) > 0) {
+                        $this->wallets->adjustTestPoints($bet->user, $testPayout, 'test_points_payout', "round:{$round->id}", $meta);
+                    }
+                    $totalPayout     = bcadd($totalPayout, $payout, 2);
+                    $totalCashPayout = bcadd($totalCashPayout, $cashPayout, 2);
                 }
             }
 
             // J win: debit J-Pool for payout and track hourly count.
             if ($jWins) {
                 $this->houseWallets->debit(
-                    'j_pool', $totalPayout, 'j_payout',
+                    'j_pool', $totalCashPayout, 'j_payout',
                     "round:{$round->id}",
                     ['round_total_bet' => $totalBet]
                 );

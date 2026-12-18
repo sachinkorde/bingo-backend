@@ -13,7 +13,9 @@ class Bet extends Model
         'number',
         'amount',
         'bonus_used',
+        'test_points_used',
         'payout',
+        'test_payout',
         'is_winner',
     ];
 
@@ -21,6 +23,8 @@ class Bet extends Model
         'number'     => 'integer',
         'amount'     => 'decimal:2',
         'bonus_used' => 'decimal:2',
+        'test_points_used' => 'decimal:2',
+        'test_payout' => 'decimal:2',
         'payout'     => 'decimal:2',
         'is_winner'  => 'boolean',
     ];

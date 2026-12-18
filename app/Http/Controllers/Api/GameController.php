@@ -117,6 +117,7 @@ class GameController extends Controller
         DB::transaction(function () use ($wallets, $user, $total, $round, $map) {
             $debit          = $wallets->debitForBet($user, $total, "round:{$round->id}");
             $bonusRemaining = $debit['bonus_used'];
+            $testRemaining  = $debit['test_used'];
 
             foreach ($map as $number => $amount) {
                 $betAmtStr   = number_format($amount, 2, '.', '');
@@ -127,12 +128,16 @@ class GameController extends Controller
                     $bonusRemaining = bcsub($bonusRemaining, $bonusForBet, 2);
                 }
 
+                $testForBet    = bccomp($testRemaining, $bonusForBet, 2) < 0 ? $testRemaining : $bonusForBet;
+                $testRemaining = bcsub($testRemaining, $testForBet, 2);
+
                 Bet::create([
                     'round_id'   => $round->id,
                     'user_id'    => $user->id,
                     'number'     => $number,
                     'amount'     => $betAmtStr,
                     'bonus_used' => $bonusForBet,
+                    'test_points_used' => $testForBet,
                 ]);
             }
         });

@@ -104,19 +104,22 @@ class MlmService
     /**
      * Settle MLM credits/deductions across all participating players in a round,
      * and return Admin's remaining net share (to be split between J-Pool & Admin Profit).
+     *
+     * Test points are settled apart from real money: upline commissions on them
+     * are paid in test points, and they never reach Admin's real share.
      */
     public function settleRoundForPlayers(Round $round, Collection $bets, bool $jWon): string
     {
-        $totalRoundBet    = '0.00';
-        $totalRoundPayout = '0.00';
+        $realRoundBet    = '0.00';
+        $realRoundPayout = '0.00';
         foreach ($bets as $bet) {
-            $totalRoundBet    = bcadd($totalRoundBet, (string) $bet->amount, 2);
-            $totalRoundPayout = bcadd($totalRoundPayout, (string) ($bet->payout ?? '0'), 2);
+            $realRoundBet    = bcadd($realRoundBet, bcsub((string) $bet->amount, (string) ($bet->test_points_used ?? '0'), 2), 2);
+            $realRoundPayout = bcadd($realRoundPayout, bcsub((string) ($bet->payout ?? '0'), (string) ($bet->test_payout ?? '0'), 2), 2);
         }
 
         // When J wins (funded by J-Pool) or MLM is globally disabled, upline wallets are untouched.
         if ($jWon || ! $this->isEnabled() || $bets->isEmpty()) {
-            return bcsub($totalRoundBet, $totalRoundPayout, 2);
+            return bcsub($realRoundBet, $realRoundPayout, 2);
         }
 
         $commissionOnBonus = filter_var(
@@ -136,38 +139,51 @@ class MlmService
             $playerBet    = '0.00';
             $bonusUsed    = '0.00';
             $playerPayout = '0.00';
+            $testUsed     = '0.00';
+            $testPayout   = '0.00';
             foreach ($userBets as $bet) {
                 $playerBet    = bcadd($playerBet, (string) $bet->amount, 2);
                 $bonusUsed    = bcadd($bonusUsed, (string) ($bet->bonus_used ?? '0'), 2);
                 $playerPayout = bcadd($playerPayout, (string) ($bet->payout ?? '0'), 2);
+                $testUsed     = bcadd($testUsed, (string) ($bet->test_points_used ?? '0'), 2);
+                $testPayout   = bcadd($testPayout, (string) ($bet->test_payout ?? '0'), 2);
             }
 
-            $net = bcsub($playerBet, $playerPayout, 2);
+            // ── Real money (cash and non-test bonus points) ──
+            $realBet    = bcsub($playerBet, $testUsed, 2);
+            $realBonus  = bcsub($bonusUsed, $testUsed, 2);
+            $realPayout = bcsub($playerPayout, $testPayout, 2);
+            $net        = bcsub($realBet, $realPayout, 2);
 
-            if (bccomp($net, '0', 2) === 0) {
-                continue;
-            }
-
-            // Player LOST in this round (bet > payout)
             if (bccomp($net, '0', 2) > 0) {
-                $cashLoss = bcsub(bcsub($playerBet, $bonusUsed, 2), $playerPayout, 2);
+                // Player LOST in this round (bet > payout)
+                $cashLoss = bcsub(bcsub($realBet, $realBonus, 2), $realPayout, 2);
                 $lossBase = $commissionOnBonus
                     ? $net
                     : (bccomp($cashLoss, '0', 2) > 0 ? $cashLoss : '0.00');
 
-                if (bccomp($lossBase, '0', 2) <= 0) {
-                    continue;
+                if (bccomp($lossBase, '0', 2) > 0) {
+                    $adminShare = $this->distributePlayerDelta($round, $player, $lossBase, 'loss_credit');
+                    $totalAdminShare = bcadd($totalAdminShare, $adminShare, 2);
                 }
-
-                $adminShare = $this->distributePlayerDelta($round, $player, $lossBase, 'loss_credit');
+            } elseif (bccomp($net, '0', 2) < 0) {
+                // Player WON net in this round (payout > bet)
+                $netWin     = bcmul($net, '-1', 2); // positive magnitude of player's net win
+                $adminShare = $this->distributePlayerDelta($round, $player, $netWin, 'win_debit');
                 $totalAdminShare = bcadd($totalAdminShare, $adminShare, 2);
-                continue;
             }
 
-            // Player WON net in this round (payout > bet)
-            $netWin     = bcmul($net, '-1', 2); // positive magnitude of player's net win
-            $adminShare = $this->distributePlayerDelta($round, $player, $netWin, 'win_debit');
-            $totalAdminShare = bcadd($totalAdminShare, $adminShare, 2);
+            // ── Test points: settled in test points only, outside Admin's real share ──
+            $testNet = bcsub($testUsed, $testPayout, 2);
+            if ($commissionOnBonus && bccomp($testNet, '0', 2) !== 0) {
+                $isLoss = bccomp($testNet, '0', 2) > 0;
+                $this->distributePlayerDelta(
+                    $round, $player,
+                    $isLoss ? $testNet : bcmul($testNet, '-1', 2),
+                    $isLoss ? 'loss_credit' : 'win_debit',
+                    'test'
+                );
+            }
         }
 
         return $totalAdminShare;
@@ -177,7 +193,7 @@ class MlmService
      * Credit (on loss) or debit (on win) each ancestor in $player's upline and log Admin's share.
      * Returns Admin's signed share for this player (+ on loss, - on win).
      */
-    private function distributePlayerDelta(Round $round, User $player, string $baseAmount, string $direction): string
+    private function distributePlayerDelta(Round $round, User $player, string $baseAmount, string $direction, string $bucket = 'cash'): string
     {
         $isLoss    = $direction === 'loss_credit';
         $ancestors = $player->mlmAncestors();
@@ -203,6 +219,7 @@ class MlmService
                     'round_id'          => $round->id,
                     'player_id'         => $player->id,
                     'beneficiary_level' => $level,
+                    'wallet_bucket'     => $bucket,
                 ],
                 [
                     'player_level'        => $player->mlm_level,
@@ -215,18 +232,18 @@ class MlmService
             );
 
             if ($entry->wasRecentlyCreated) {
-                $this->wallets->mlmAdjust(
-                    $ancestor,
-                    $signed,
-                    $isLoss ? 'mlm_commission' : 'mlm_deduction',
-                    "round:{$round->id}:player:{$player->id}",
-                    [
-                        'round_id'     => $round->id,
-                        'player_id'    => $player->id,
-                        'player_level' => $player->mlm_level,
-                        'pct'          => (float) $pct,
-                    ]
-                );
+                $meta = [
+                    'round_id'     => $round->id,
+                    'player_id'    => $player->id,
+                    'player_level' => $player->mlm_level,
+                    'pct'          => (float) $pct,
+                ];
+                $type = $isLoss ? 'mlm_commission' : 'mlm_deduction';
+                $reference = "round:{$round->id}:player:{$player->id}";
+
+                $bucket === 'test'
+                    ? $this->wallets->adjustTestPoints($ancestor, $signed, "test_points_{$type}", $reference, $meta)
+                    : $this->wallets->mlmAdjust($ancestor, $signed, $type, $reference, $meta);
             }
 
             $uplineSum = bcadd($uplineSum, $share, 2);
@@ -243,6 +260,7 @@ class MlmService
                 'round_id'          => $round->id,
                 'player_id'         => $player->id,
                 'beneficiary_level' => 0,
+                'wallet_bucket'     => $bucket,
             ],
             [
                 'player_level'        => $player->mlm_level,

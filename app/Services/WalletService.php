@@ -112,7 +112,7 @@ class WalletService
      * bonus points for any remaining portion. Never lets a negative cash balance
      * cover a bet.
      *
-     * @return array{cash_used: string, bonus_used: string}
+     * @return array{cash_used: string, bonus_used: string, test_used: string}
      */
     public function debitForBet(User $user, string|float $amount, ?string $reference = null, array $meta = []): array
     {
@@ -140,12 +140,13 @@ class WalletService
             if (bccomp($cashUsed, '0', 2) > 0) {
                 $wallet->balance = bcsub((string) $wallet->balance, $cashUsed, 2);
             }
+            // Bets spend test points before any other bonus points.
+            $testHeld = bccomp((string) $wallet->test_points, '0', 2) > 0 ? (string) $wallet->test_points : '0.00';
+            $testUsed = bccomp($testHeld, $bonusUsed, 2) < 0 ? $testHeld : $bonusUsed;
+
             if (bccomp($bonusUsed, '0', 2) > 0) {
                 $wallet->bonus = bcsub((string) $wallet->bonus, $bonusUsed, 2);
-
-                // Bets spend test points before any other bonus points.
-                $testLeft = bcsub((string) $wallet->test_points, $bonusUsed, 2);
-                $wallet->test_points = bccomp($testLeft, '0', 2) > 0 ? $testLeft : '0.00';
+                $wallet->test_points = bcsub($testHeld, $testUsed, 2);
             }
             $wallet->save();
 
@@ -165,6 +166,7 @@ class WalletService
             return [
                 'cash_used'  => $cashUsed,
                 'bonus_used' => $bonusUsed,
+                'test_used'  => $testUsed,
             ];
         });
     }
@@ -191,6 +193,37 @@ class WalletService
                 'balance_after' => $wallet->balance,
                 'reference'     => $reference,
                 'meta'          => $meta ?: null,
+            ]);
+        });
+    }
+
+    /**
+     * Add (or, when negative, take) test points: they go to the bonus wallet and
+     * stay marked as test points, so turning test points off takes them back.
+     * Never touches the cash balance.
+     */
+    public function adjustTestPoints(User $user, string $signedAmount, string $type, ?string $reference = null, array $meta = []): WalletTransaction
+    {
+        $signedAmount = $this->normalize($signedAmount);
+        $this->getOrCreate($user);
+
+        return DB::transaction(function () use ($user, $signedAmount, $type, $reference, $meta) {
+            $wallet = Wallet::where('user_id', $user->id)->lockForUpdate()->firstOrFail();
+            $wallet->bonus = bcadd((string) $wallet->bonus, $signedAmount, 2);
+            $test = bcadd((string) $wallet->test_points, $signedAmount, 2);
+            $wallet->test_points = bccomp($test, '0', 2) > 0 ? $test : '0.00';
+            $wallet->save();
+
+            return WalletTransaction::create([
+                'user_id'       => $user->id,
+                'type'          => $type,
+                'amount'        => $signedAmount,
+                'balance_after' => $wallet->balance,
+                'reference'     => $reference,
+                'meta'          => array_merge($meta, [
+                    'wallet_bucket' => 'test',
+                    'bonus_after'   => $wallet->bonus,
+                ]),
             ]);
         });
     }

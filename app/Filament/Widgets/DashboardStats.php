@@ -49,7 +49,7 @@ class DashboardStats extends StatsOverviewWidget
         $adminProfitBal  = (float) (HouseWallet::where('type', 'admin_profit')->value('balance') ?? 0);
 
         $mlmUsersCount   = User::whereNotNull('mlm_level')->count();
-        $mlmUplineNet    = (float) MlmCommission::where('beneficiary_level', '>', 0)->sum('amount');
+        $mlmUplineNet    = (float) MlmCommission::where('beneficiary_level', '>', 0)->where('wallet_bucket', 'cash')->sum('amount');
 
         return [
             Stat::make('Players', number_format($players))

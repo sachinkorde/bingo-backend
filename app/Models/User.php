@@ -141,10 +141,10 @@ class User extends Authenticatable
         return $ancestors;
     }
 
-    /** Net MLM earnings (loss credits minus win deductions) for this user. */
+    /** Net real-money MLM earnings (loss credits minus win deductions); test points excluded. */
     public function totalMlmNet(): string
     {
-        return number_format((float) $this->mlmCommissions()->sum('amount'), 2, '.', '');
+        return number_format((float) $this->mlmCommissions()->where('wallet_bucket', 'cash')->sum('amount'), 2, '.', '');
     }
 
     /** Total count of all descendants in this user's MLM downline subtree. */

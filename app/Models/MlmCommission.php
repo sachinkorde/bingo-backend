@@ -17,6 +17,7 @@ class MlmCommission extends Model
         'beneficiary_user_id',
         'beneficiary_level',
         'direction',
+        'wallet_bucket',
         'base_amount',
         'percentage',
         'amount',
