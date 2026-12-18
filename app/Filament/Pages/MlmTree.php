@@ -320,9 +320,9 @@ class MlmTree extends Page
                 COUNT(*) as rows_count,
                 COUNT(DISTINCT round_id) as rounds_count,
                 COUNT(DISTINCT player_id) as players_count,
-                COALESCE(SUM(CASE WHEN direction = 'loss_credit' THEN amount ELSE 0 END), 0) as credited,
-                COALESCE(SUM(CASE WHEN direction = 'win_debit'  THEN amount ELSE 0 END), 0) as debited,
-                COALESCE(SUM(amount), 0) as net
+                COALESCE(SUM(CASE WHEN direction = 'loss_credit' AND wallet_bucket = 'cash' THEN amount ELSE 0 END), 0) as credited,
+                COALESCE(SUM(CASE WHEN direction = 'win_debit' AND wallet_bucket = 'cash' THEN amount ELSE 0 END), 0) as debited,
+                COALESCE(SUM(CASE WHEN wallet_bucket = 'cash' THEN amount ELSE 0 END), 0) as net
             ")->first();
 
         $tier = collect($this->tierSummary)->firstWhere('level', $lvl);
@@ -363,9 +363,9 @@ class MlmTree extends Page
                 rounds.settled_at as settled_at,
                 COUNT(*) as rows_count,
                 COUNT(DISTINCT mlm_commissions.player_id) as players_count,
-                COALESCE(SUM(CASE WHEN mlm_commissions.direction = 'loss_credit' THEN mlm_commissions.amount ELSE 0 END), 0) as credited,
-                COALESCE(SUM(CASE WHEN mlm_commissions.direction = 'win_debit'  THEN mlm_commissions.amount ELSE 0 END), 0) as debited,
-                COALESCE(SUM(mlm_commissions.amount), 0) as net
+                COALESCE(SUM(CASE WHEN mlm_commissions.direction = 'loss_credit' AND mlm_commissions.wallet_bucket = 'cash' THEN mlm_commissions.amount ELSE 0 END), 0) as credited,
+                COALESCE(SUM(CASE WHEN mlm_commissions.direction = 'win_debit' AND mlm_commissions.wallet_bucket = 'cash' THEN mlm_commissions.amount ELSE 0 END), 0) as debited,
+                COALESCE(SUM(CASE WHEN mlm_commissions.wallet_bucket = 'cash' THEN mlm_commissions.amount ELSE 0 END), 0) as net
             ")
             ->groupBy(
                 'mlm_commissions.round_id', 'rounds.slot_no', 'rounds.winning_number',
@@ -374,6 +374,46 @@ class MlmTree extends Page
             ->orderByDesc('mlm_commissions.round_id')
             ->limit(60)
             ->get();
+    }
+
+    /**
+     * For each round in the opened tier's list: what Admin and every level got
+     * and paid, with the share of the players' loss or win it was.
+     *
+     * @return array<int, array{cash: array, test: array}> keyed by round id, then level (0 = Admin)
+     */
+    public function getRoundSplitsProperty(): array
+    {
+        $roundIds = $this->levelRounds->pluck('round_id')->all();
+        if (! $roundIds) {
+            return [];
+        }
+
+        $rows = MlmCommission::whereIn('round_id', $roundIds)
+            ->selectRaw('round_id, wallet_bucket, beneficiary_level, direction, SUM(amount) as amount, SUM(base_amount) as base')
+            ->groupBy('round_id', 'wallet_bucket', 'beneficiary_level', 'direction')
+            ->get();
+
+        $splits = [];
+        foreach ($rows as $row) {
+            $bucket = $row->wallet_bucket === 'test' ? 'test' : 'cash';
+            $side = $row->direction === 'loss_credit' ? 'got' : 'paid';
+            $amount = abs((float) $row->amount);
+            $base = (float) $row->base;
+
+            $splits[$row->round_id][$bucket][(int) $row->beneficiary_level][$side] = [
+                'amount' => $amount,
+                'pct'    => $base > 0 ? round($amount / $base * 100, 2) : 0,
+            ];
+        }
+
+        foreach ($splits as &$buckets) {
+            foreach ($buckets as &$levels) {
+                ksort($levels); // Admin first, then Level 1, 2, ...
+            }
+        }
+
+        return $splits;
     }
 
     /** Every partner sitting at the opened tier, with their own win/loss split. */

@@ -13,6 +13,15 @@
     <style>
         .mlm-wrap { display: flex; flex-direction: column; gap: 1.1rem; }
 
+        /* ── Per-round split under each round row ──────────────────────── */
+        .mlm-split-row td { padding-top: 0 !important; border-top: 0 !important; }
+        .mlm-split-title { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: .6; margin-bottom: .3rem; }
+        .mlm-split { display: flex; flex-wrap: wrap; gap: .4rem; }
+        .mlm-split-item { display: flex; flex-wrap: wrap; gap: .1rem .45rem; align-items: baseline; padding: .35rem .6rem;
+                          border-radius: .5rem; background: rgba(148, 163, 184, .1); font-size: .82rem; }
+        .mlm-split-who { font-weight: 700; }
+        .mlm-split-row.is-test { opacity: .6; }
+
         /* ── Tier summary cards ─────────────────────────────────────────── */
         .mlm-tiers {
             display: grid;
@@ -513,11 +522,34 @@
                                                     {!! $fmt((float) $r->net) !!}
                                                 </td>
                                             </tr>
+                                            @php $split = $this->roundSplits[$r->round_id] ?? []; @endphp
+                                            @foreach (['cash' => 'Who got / paid in this round', 'test' => 'Test points (not real money)'] as $bucket => $title)
+                                                @if (! empty($split[$bucket]))
+                                                    <tr class="mlm-split-row {{ $bucket === 'test' ? 'is-test' : '' }}" wire:key="ls-{{ $r->round_id }}-{{ $bucket }}">
+                                                        <td colspan="7">
+                                                            <div class="mlm-split-title">{{ $title }}</div>
+                                                            <div class="mlm-split">
+                                                                @foreach ($split[$bucket] as $lvl => $sides)
+                                                                    <div class="mlm-split-item">
+                                                                        <span class="mlm-split-who">{{ $lvl === 0 ? 'Admin' : 'Level ' . $lvl }}</span>
+                                                                        @isset($sides['got'])
+                                                                            <span class="mlm-pos">got &#8377;{{ number_format($sides['got']['amount'], 2) }} ({{ rtrim(rtrim(number_format($sides['got']['pct'], 2), '0'), '.') }}%)</span>
+                                                                        @endisset
+                                                                        @isset($sides['paid'])
+                                                                            <span class="mlm-neg">paid &#8377;{{ number_format($sides['paid']['amount'], 2) }} ({{ rtrim(rtrim(number_format($sides['paid']['pct'], 2), '0'), '.') }}%)</span>
+                                                                        @endisset
+                                                                    </div>
+                                                                @endforeach
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                @endif
+                                            @endforeach
                                         @endforeach
                                     </tbody>
                                 </table>
                             </div>
-                            <div class="mlm-detail-note">Showing the {{ $this->levelRounds->count() }} most recent rounds for this level.</div>
+                            <div class="mlm-detail-note">Showing the {{ $this->levelRounds->count() }} most recent rounds for this level. Under each round: what Admin and every level got (players lost) or paid (players won), with the share in brackets. Amounts above count real money only.</div>
                         @endif
                     @endif
 

@@ -385,6 +385,12 @@ class MlmTest extends TestCase
 
         $this->actingAs($super, 'admin');
         $this->get('/admin/mlm-tree')->assertOk();
+
+        // The per-round split (Admin and every level, with %) renders without errors.
+        \Filament\Facades\Filament::setCurrentPanel(\Filament\Facades\Filament::getPanel('admin'));
+        \Livewire\Livewire::test(\App\Filament\Pages\MlmTree::class)
+            ->call('focusTier', 0)
+            ->assertOk();
         $this->get('/admin/mlm-commissions')->assertOk();
         $this->get('/admin/users')->assertOk();
     }
